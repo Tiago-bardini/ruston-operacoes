@@ -10,16 +10,16 @@ export const ROTAS_RESTRITAS: { prefixo: string; perfis: PerfilUsuario[] }[] = [
   { prefixo: "/usuarios", perfis: ["gerente"] },
   { prefixo: "/log-alteracoes", perfis: ["gerente"] },
   { prefixo: "/health-score", perfis: ["gerente", "coordenador", "investidor", "gestor_projetos"] },
-  { prefixo: "/playbook-nps", perfis: ["gerente", "coordenador", "gestor_projetos"] },
-  { prefixo: "/sla", perfis: ["gerente", "coordenador", "gestor_projetos"] },
-  { prefixo: "/radar-whatsapp", perfis: ["gerente", "coordenador", "gestor_projetos"] },
+  { prefixo: "/playbook-nps", perfis: ["gerente", "coordenador", "gestor_projetos", "investidor"] },
+  { prefixo: "/sla", perfis: ["gerente", "coordenador", "gestor_projetos", "investidor"] },
+  { prefixo: "/radar-whatsapp", perfis: ["gerente", "coordenador", "gestor_projetos", "investidor"] },
   { prefixo: "/forecast", perfis: ["gerente", "coordenador"] },
   { prefixo: "/produtividade", perfis: ["gerente", "coordenador"] },
   { prefixo: "/headcount", perfis: ["gerente", "coordenador"] },
   { prefixo: "/placar", perfis: ["gerente", "coordenador"] },
   { prefixo: "/auditoria-vendas", perfis: ["gerente", "coordenador"] },
   { prefixo: "/analise-reunioes", perfis: ["gerente", "coordenador"] },
-  { prefixo: "/conferencia-ee", perfis: ["gerente", "coordenador", "gestor_projetos"] },
+  { prefixo: "/conferencia-ee", perfis: ["gerente", "coordenador", "gestor_projetos", "investidor"] },
 ];
 
 /** Telas do Gestor de Projetos (o ROI do cliente fica dentro do Planejamento). */
@@ -35,7 +35,8 @@ const casa = (path: string, prefixo: string) => path === prefixo || path.startsW
 
 export function podeAcessar(path: string, perfil: PerfilUsuario): boolean {
   if (SEMPRE_LIBERADAS.includes(path) || path.startsWith("/p/")) return true;
-  if (perfil === "gestor_projetos" && !GESTOR_ROTAS.some((p) => casa(path, p))) return false;
+  // Investidor (GT/DG no momento) vê as mesmas telas do Gestor de Projetos, sem editar
+  if ((perfil === "gestor_projetos" || perfil === "investidor") && !GESTOR_ROTAS.some((p) => casa(path, p))) return false;
   const regra = ROTAS_RESTRITAS.find((r) => casa(path, r.prefixo));
   return !regra || regra.perfis.includes(perfil);
 }
