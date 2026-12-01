@@ -249,6 +249,38 @@ export default function OrganogramaPage() {
     return <p className="text-brand-muted">Carregando organograma...</p>;
   }
 
+  // Arrastar cliente de uma pessoa pra outra: troca o papel que a pessoa de origem tem no cliente
+  // (GP -> account_id, GT -> gestor_trafego_id, DG -> designer_id), só se o destino for do mesmo papel.
+  async function moverCliente(clienteId: string, deRustonId: string, para: OrgPessoa) {
+    const cliente = clientesAuto.find((c) => c.id === clienteId);
+    if (!cliente || !para.ruston_pessoa_id || para.ruston_pessoa_id === deRustonId) return;
+    const papeis: { campo: "account_id" | "gestor_trafego_id" | "designer_id"; sigla: string }[] = [
+      { campo: "account_id", sigla: "GP" },
+      { campo: "gestor_trafego_id", sigla: "GT" },
+      { campo: "designer_id", sigla: "DG" },
+    ];
+    const cargoDestino = (para.cargo ?? "").trim().toUpperCase();
+    const daOrigem = papeis.filter((p) => cliente[p.campo] === deRustonId);
+    const compativeis = daOrigem.filter((p) => !cargoDestino || cargoDestino.startsWith(p.sigla));
+    if (compativeis.length === 0) {
+      alert(`${para.nome} é ${cargoDestino || "sem cargo"} e nesse cliente a pessoa de origem é ${daOrigem.map((p) => p.sigla).join("/") || "?"}. Só dá pra mover pra alguém do mesmo papel.`);
+      return;
+    }
+    const campos: Partial<Record<"account_id" | "gestor_trafego_id" | "designer_id", string>> = {};
+    compativeis.forEach((p) => (campos[p.campo] = para.ruston_pessoa_id!));
+    const { error } = await supabase.from("ruston_clientes").update(campos).eq("id", clienteId);
+    if (error) { alert("Erro ao mover: " + error.message); return; }
+    setClientesAuto((prev) => prev.map((c) => (c.id === clienteId ? { ...c, ...campos } : c)));
+  }
+
+  // Cliente que saiu: arquiva (ativo = false). Some da base ativa em todas as telas; dá pra reativar no cadastro.
+  async function arquivarCliente(cliente: ClienteAuto) {
+    if (!confirm(`${cliente.nome} saiu?\n\nEle vai sair da base ativa (some do organograma e da carteira de todo o time). Dá pra reativar depois no cadastro de Clientes.`)) return;
+    const { error } = await supabase.from("ruston_clientes").update({ ativo: false }).eq("id", cliente.id);
+    if (error) { alert("Erro ao excluir: " + error.message); return; }
+    setClientesAuto((prev) => prev.filter((c) => c.id !== cliente.id));
+  }
+
   async function salvarCapacidade(pessoaId: string, valor: number | null) {
     await supabase.from("ruston_org_pessoas").update({ capacidade: valor }).eq("id", pessoaId);
     setPessoas((prev) => prev.map((p) => p.id === pessoaId ? { ...p, capacidade: valor } : p));
@@ -267,6 +299,8 @@ export default function OrganogramaPage() {
     qtdClientesPorPessoa,
     onCapacidadeChange: salvarCapacidade,
     clientesTodos: clientesAuto,
+    onMoverCliente: moverCliente,
+    onArquivarCliente: arquivarCliente,
   };
 
   return (
@@ -447,6 +481,8 @@ type CommonProps = {
   mrrPorPessoa: Map<string, number>;
   qtdClientesPorPessoa: Map<string, number>;
   clientesTodos: ClienteAuto[];
+  onMoverCliente: (clienteId: string, deRustonId: string, para: OrgPessoa) => Promise<void>;
+  onArquivarCliente: (cliente: ClienteAuto) => Promise<void>;
 };
 
 function AreaCard({ area, pessoas, carteiras, clientesAuto, fcaStatus, mostrarCarteira, onChangedCarteira, ...common }: {
@@ -454,6 +490,7 @@ function AreaCard({ area, pessoas, carteiras, clientesAuto, fcaStatus, mostrarCa
   mostrarCarteira: boolean; onChangedCarteira: () => void;
 } & CommonProps) {
   const subsecoesArea = common.subsecoes.filter((s) => s.area_id === area.id);
+  const [arrastandoCliente, setArrastandoCliente] = useState<{ clienteId: string; deRustonId: string } | null>(null);
   const pessoasTopo = pessoas.filter((p) => !p.subsecao_id);
   const pessoasCarteira = mostrarCarteira ? pessoas.filter((p) => p.tem_carteira) : [];
   const mrrTotalArea = useMemo(() => {
@@ -495,7 +532,9 @@ function AreaCard({ area, pessoas, carteiras, clientesAuto, fcaStatus, mostrarCa
             {pessoasCarteira.map((p) => (
               <CarteiraCard key={p.id} pessoa={p} clientes={carteiras.filter((c) => c.pessoa_id === p.id)}
                 clientesAuto={(clientesAuto ?? []).filter((c) => p.ruston_pessoa_id && responsaveis(c).includes(p.ruston_pessoa_id))}
-                fcaStatus={fcaStatus} podeEditar={common.podeEditar} onChanged={onChangedCarteira} />
+                fcaStatus={fcaStatus} podeEditar={common.podeEditar} onChanged={onChangedCarteira}
+                arrastandoCliente={arrastandoCliente} setArrastandoCliente={setArrastandoCliente}
+                onMoverCliente={common.onMoverCliente} onArquivarCliente={common.onArquivarCliente} />
             ))}
           </div>
         </div>
@@ -669,9 +708,14 @@ function PessoaAvatar({ pessoa, podeEditar, onClick, arrastando, setArrastando, 
   );
 }
 
-function CarteiraCard({ pessoa, clientes, clientesAuto, fcaStatus, podeEditar, onChanged }: {
+function CarteiraCard({ pessoa, clientes, clientesAuto, fcaStatus, podeEditar, onChanged, arrastandoCliente, setArrastandoCliente, onMoverCliente, onArquivarCliente }: {
   pessoa: OrgPessoa; clientes: Carteira[]; clientesAuto: ClienteAuto[]; fcaStatus?: Map<string, FcaStatus>; podeEditar: boolean; onChanged: () => void;
+  arrastandoCliente: { clienteId: string; deRustonId: string } | null;
+  setArrastandoCliente: (v: { clienteId: string; deRustonId: string } | null) => void;
+  onMoverCliente: (clienteId: string, deRustonId: string, para: OrgPessoa) => Promise<void>;
+  onArquivarCliente: (cliente: ClienteAuto) => Promise<void>;
 }) {
+  const [hoverDrop, setHoverDrop] = useState(false);
   const supabase = createClient();
   const [adicionando, setAdicionando] = useState(false);
   const [novoNome, setNovoNome] = useState("");
@@ -685,8 +729,19 @@ function CarteiraCard({ pessoa, clientes, clientesAuto, fcaStatus, podeEditar, o
     await supabase.from("ruston_org_carteiras").insert({ pessoa_id: pessoa.id, cliente_nome: nome, ordem: clientes.length });
     setNovoNome(""); setAdicionando(false); onChanged();
   }
+  const podeReceber = modoAuto && podeEditar && !!arrastandoCliente && arrastandoCliente.deRustonId !== pessoa.ruston_pessoa_id;
   return (
-    <div className="rounded-2xl border-2 border-red-500/40 bg-white/[0.02] p-4">
+    <div
+      onDragOver={(e) => { if (!podeReceber) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "move"; setHoverDrop(true); }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setHoverDrop(false); }}
+      onDrop={async (e) => {
+        e.preventDefault(); e.stopPropagation(); setHoverDrop(false);
+        if (!podeReceber || !arrastandoCliente) return;
+        const a = arrastandoCliente; setArrastandoCliente(null);
+        await onMoverCliente(a.clienteId, a.deRustonId, pessoa);
+      }}
+      className={`rounded-2xl border-2 bg-white/[0.02] p-4 transition ${hoverDrop ? "border-emerald-400 bg-emerald-500/10" : podeReceber ? "border-dashed border-emerald-400/50" : "border-red-500/40"}`}
+    >
       <div className="mb-3 flex flex-col items-center gap-2">
         <div className="h-14 w-14 rounded-full overflow-hidden bg-gradient-to-br from-red-600 to-red-800 flex items-center justify-center border-2 border-red-500/40">
           {pessoa.foto_url ? (
@@ -701,7 +756,13 @@ function CarteiraCard({ pessoa, clientes, clientesAuto, fcaStatus, podeEditar, o
       <div className="mb-3 border-t border-red-500/30" />
       {modoAuto && (
         <div className="space-y-2">
-          {clientesAuto.slice().sort((a, b) => a.nome.localeCompare(b.nome)).map((c) => <ClienteAutoRow key={c.id} cliente={c} fca={fcaStatus?.get(c.id)} />)}
+          {clientesAuto.slice().sort((a, b) => a.nome.localeCompare(b.nome)).map((c) => (
+            <ClienteAutoRow key={c.id} cliente={c} fca={fcaStatus?.get(c.id)} podeEditar={podeEditar}
+              arrastando={arrastandoCliente?.clienteId === c.id && arrastandoCliente?.deRustonId === pessoa.ruston_pessoa_id}
+              onDragStart={() => { if (pessoa.ruston_pessoa_id) setArrastandoCliente({ clienteId: c.id, deRustonId: pessoa.ruston_pessoa_id }); }}
+              onDragEnd={() => setArrastandoCliente(null)}
+              onArquivar={() => onArquivarCliente(c)} />
+          ))}
           {clientesAuto.length === 0 && <p className="text-center text-[11px] text-brand-muted italic py-4">Nenhum cliente ativo pra essa pessoa</p>}
         </div>
       )}
@@ -734,7 +795,10 @@ function CarteiraCard({ pessoa, clientes, clientesAuto, fcaStatus, podeEditar, o
   );
 }
 
-function ClienteAutoRow({ cliente, fca }: { cliente: ClienteAuto; fca?: FcaStatus }) {
+function ClienteAutoRow({ cliente, fca, podeEditar, arrastando, onDragStart, onDragEnd, onArquivar }: {
+  cliente: ClienteAuto; fca?: FcaStatus; podeEditar: boolean; arrastando: boolean;
+  onDragStart: () => void; onDragEnd: () => void; onArquivar: () => void;
+}) {
   const tags: { texto: string; cor: string }[] = [];
   if (cliente.churn_realizado && !cliente.subiu_no_sistema) tags.push({ texto: "CHURN", cor: "border-red-500/40 bg-red-500/10 text-red-300" });
   if (cliente.data_vencimento_contrato) {
@@ -752,7 +816,13 @@ function ClienteAutoRow({ cliente, fca }: { cliente: ClienteAuto; fca?: FcaStatu
   };
   const bolinhaLabel: Record<string, string> = { verde: "Safe", amarelo: "Care", vermelho: "Danger", sem_dado: "Sem FCA" };
   return (
-    <div className="rounded-lg border border-white/10 bg-white/[0.03] p-2">
+    <div
+      draggable={podeEditar}
+      onDragStart={(e) => { e.stopPropagation(); e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", cliente.id); } catch {} onDragStart(); }}
+      onDragEnd={(e) => { e.stopPropagation(); onDragEnd(); }}
+      title={podeEditar ? "Arrasta pra outra pessoa do squad · ✕ se o cliente saiu" : ""}
+      className={`group rounded-lg border border-white/10 bg-white/[0.03] p-2 transition ${podeEditar ? "cursor-grab active:cursor-grabbing hover:border-red-500/40" : ""} ${arrastando ? "opacity-40" : ""}`}
+    >
       <div className="flex items-start justify-between gap-2">
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
@@ -767,6 +837,13 @@ function ClienteAutoRow({ cliente, fca }: { cliente: ClienteAuto; fca?: FcaStatu
             {tags.map((t, i) => <span key={i} className={`rounded border ${t.cor} px-1.5 py-0.5 text-[8px] font-bold`}>{t.texto}</span>)}
           </div>
         </div>
+        {podeEditar && (
+          <button
+            onClick={(e) => { e.stopPropagation(); onArquivar(); }}
+            className="opacity-0 group-hover:opacity-100 transition text-[11px] text-red-300 hover:text-red-400"
+            title="Cliente saiu: tirar da base ativa"
+          >✕</button>
+        )}
       </div>
     </div>
   );
