@@ -318,9 +318,10 @@ export default function OrganogramaPage() {
       <div className="mb-6 flex items-start justify-between">
         <div>
           <h1 className="text-2xl font-bold">👥 Organograma</h1>
-          <p className="text-sm text-brand-muted">
+          {!podeEditar && <p className="text-sm text-brand-muted">Modo visualização · clica em um squad pra ver a carteira de cada pessoa</p>}
+          {podeEditar && <p className="text-sm text-brand-muted">
             Arrasta pessoas pra mover · <strong>Arrasta as tabs de squad em cima</strong> pra reordenar · Passa o mouse em uma tab de squad e clica no ✕ pra apagar
-          </p>
+          </p>}
         </div>
       </div>
 
