@@ -19,6 +19,7 @@ type Carteira = { id: string; pessoa_id: string; cliente_nome: string; tags: str
 type PessoaCadastro = { id: string; nome: string; ativo: boolean };
 type ClienteAuto = {
   id: string; nome: string; account_id: string | null;
+  gestor_trafego_id: string | null; designer_id: string | null;
   mrr: number | null;
   churn_realizado: boolean; subiu_no_sistema: boolean;
   data_vencimento_contrato: string | null;
@@ -33,6 +34,11 @@ type FcaStatus = {
   nota_final: number | null;
   data_referencia: string;
 };
+
+// GP, GT e DG do cliente (sem repetir). O cliente aparece na carteira dos três.
+function responsaveis(c: ClienteAuto): string[] {
+  return Array.from(new Set([c.account_id, c.gestor_trafego_id, c.designer_id].filter((x): x is string => !!x)));
+}
 
 function formatMrrCompact(v: number): string {
   if (v >= 1_000_000) return `R$ ${(v / 1_000_000).toFixed(1).replace(".", ",")}M`;
@@ -66,7 +72,7 @@ export default function OrganogramaPage() {
       supabase.from("ruston_org_carteiras").select("*").eq("ativo", true).order("ordem"),
       supabase.from("ruston_pessoas").select("id,nome,ativo").eq("ativo", true).order("nome"),
       supabase.from("ruston_clientes")
-        .select("id,nome,account_id,mrr,churn_realizado,subiu_no_sistema,data_vencimento_contrato,ativo,etapa")
+        .select("id,nome,account_id,gestor_trafego_id,designer_id,mrr,churn_realizado,subiu_no_sistema,data_vencimento_contrato,ativo,etapa")
         .eq("ativo", true),
       carregarSemanasEE(supabase),
       carregarTagsContrato(supabase),
@@ -98,8 +104,8 @@ export default function OrganogramaPage() {
   const mrrPorPessoa = useMemo(() => {
     const map = new Map<string, number>();
     clientesAuto.forEach((c) => {
-      if (!c.account_id || !c.mrr) return;
-      map.set(c.account_id, (map.get(c.account_id) ?? 0) + c.mrr);
+      if (!c.mrr) return;
+      responsaveis(c).forEach((id) => map.set(id, (map.get(id) ?? 0) + c.mrr!));
     });
     return map;
   }, [clientesAuto]);
@@ -108,8 +114,7 @@ export default function OrganogramaPage() {
   const qtdClientesPorPessoa = useMemo(() => {
     const map = new Map<string, number>();
     clientesAuto.forEach((c) => {
-      if (!c.account_id) return;
-      map.set(c.account_id, (map.get(c.account_id) ?? 0) + 1);
+      responsaveis(c).forEach((id) => map.set(id, (map.get(id) ?? 0) + 1));
     });
     return map;
   }, [clientesAuto]);
@@ -261,6 +266,7 @@ export default function OrganogramaPage() {
     mrrPorPessoa,
     qtdClientesPorPessoa,
     onCapacidadeChange: salvarCapacidade,
+    clientesTodos: clientesAuto,
   };
 
   return (
@@ -440,6 +446,7 @@ type CommonProps = {
   subsecoes: Subsecao[];
   mrrPorPessoa: Map<string, number>;
   qtdClientesPorPessoa: Map<string, number>;
+  clientesTodos: ClienteAuto[];
 };
 
 function AreaCard({ area, pessoas, carteiras, clientesAuto, fcaStatus, mostrarCarteira, onChangedCarteira, ...common }: {
@@ -450,12 +457,12 @@ function AreaCard({ area, pessoas, carteiras, clientesAuto, fcaStatus, mostrarCa
   const pessoasTopo = pessoas.filter((p) => !p.subsecao_id);
   const pessoasCarteira = mostrarCarteira ? pessoas.filter((p) => p.tem_carteira) : [];
   const mrrTotalArea = useMemo(() => {
-    let total = 0;
-    pessoas.forEach((p) => {
-      if (p.ruston_pessoa_id) total += common.mrrPorPessoa.get(p.ruston_pessoa_id) ?? 0;
-    });
-    return total;
-  }, [pessoas, common.mrrPorPessoa]);
+    // Cada cliente conta uma vez só no squad (GP, GT e DG do mesmo cliente não triplicam)
+    const ids = new Set(pessoas.map((p) => p.ruston_pessoa_id).filter(Boolean) as string[]);
+    return common.clientesTodos
+      .filter((c) => responsaveis(c).some((id) => ids.has(id)))
+      .reduce((soma, c) => soma + (c.mrr ?? 0), 0);
+  }, [pessoas, common.clientesTodos]);
   return (
     <div className="rounded-2xl border-2 border-red-500/60 bg-white/[0.02] p-6">
       <h2 className="mb-1 text-center text-sm font-bold uppercase tracking-widest text-white">{area.nome}</h2>
@@ -487,7 +494,7 @@ function AreaCard({ area, pessoas, carteiras, clientesAuto, fcaStatus, mostrarCa
           <div className="grid gap-3 grid-cols-1 md:grid-cols-2">
             {pessoasCarteira.map((p) => (
               <CarteiraCard key={p.id} pessoa={p} clientes={carteiras.filter((c) => c.pessoa_id === p.id)}
-                clientesAuto={(clientesAuto ?? []).filter((c) => p.ruston_pessoa_id && c.account_id === p.ruston_pessoa_id)}
+                clientesAuto={(clientesAuto ?? []).filter((c) => p.ruston_pessoa_id && responsaveis(c).includes(p.ruston_pessoa_id))}
                 fcaStatus={fcaStatus} podeEditar={common.podeEditar} onChanged={onChangedCarteira} />
             ))}
           </div>
@@ -695,7 +702,7 @@ function CarteiraCard({ pessoa, clientes, clientesAuto, fcaStatus, podeEditar, o
       {modoAuto && (
         <div className="space-y-2">
           {clientesAuto.slice().sort((a, b) => a.nome.localeCompare(b.nome)).map((c) => <ClienteAutoRow key={c.id} cliente={c} fca={fcaStatus?.get(c.id)} />)}
-          {clientesAuto.length === 0 && <p className="text-center text-[11px] text-brand-muted italic py-4">Nenhum cliente ativo pra esse GP</p>}
+          {clientesAuto.length === 0 && <p className="text-center text-[11px] text-brand-muted italic py-4">Nenhum cliente ativo pra essa pessoa</p>}
         </div>
       )}
       {!modoAuto && (
