@@ -89,7 +89,7 @@ export async function POST(req: Request) {
       max_tokens: 16000,
       temperature: 0.2,
       tools: [FERRAMENTA_PARECER],
-      tool_choice: { type: "tool", name: FERRAMENTA_PARECER.name },
+      tool_choice: { type: "auto" },
       messages: [{ role: "user", content: [...anexos, { type: "text", text: prompt + "\n\nEntregue o parecer chamando a ferramenta registrar_parecer (não responda em texto)." }] }],
     }),
   });
