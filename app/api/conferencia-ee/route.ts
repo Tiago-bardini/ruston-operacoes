@@ -87,7 +87,6 @@ export async function POST(req: Request) {
     body: JSON.stringify({
       model: MODELO_LLM,
       max_tokens: 16000,
-      temperature: 0.2,
       tools: [FERRAMENTA_PARECER],
       tool_choice: { type: "auto" },
       messages: [{ role: "user", content: [...anexos, { type: "text", text: prompt + "\n\nEntregue o parecer chamando a ferramenta registrar_parecer (não responda em texto)." }] }],

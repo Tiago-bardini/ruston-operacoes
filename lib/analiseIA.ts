@@ -161,7 +161,6 @@ export async function chamarClaude(prompt: string, apiKey: string, maxTokens = 6
     body: JSON.stringify({
       model: MODELO_LLM,
       max_tokens: maxTokens,
-      temperature: 0.3,
       messages: [{ role: "user", content: prompt }],
     }),
   });
