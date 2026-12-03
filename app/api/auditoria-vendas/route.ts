@@ -121,7 +121,7 @@ ${transcricao.slice(0, 100000)}`;
         "anthropic-version": "2023-06-01",
       },
       body: JSON.stringify({
-        model: "claude-sonnet-4-5-20250929",
+        model: "claude-sonnet-5-5",
         max_tokens: 4000,
         temperature: 0.2,
         messages: [{ role: "user", content: prompt }],

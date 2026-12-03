@@ -7,7 +7,7 @@
 // =====================================================================
 
 const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
-export const MODELO_LLM = "claude-sonnet-4-5-20250929";
+export const MODELO_LLM = "claude-sonnet-5-5";
 
 export type Nivel3 = "nenhum" | "leve" | "alto";
 
