@@ -86,7 +86,7 @@ export async function POST(req: Request) {
     headers: { "Content-Type": "application/json", "x-api-key": KEY, "anthropic-version": "2023-06-01" },
     body: JSON.stringify({
       model: MODELO_LLM,
-      max_tokens: 16000,
+      max_tokens: 32000,
       tools: [FERRAMENTA_PARECER],
       tool_choice: { type: "auto" },
       messages: [{ role: "user", content: [...anexos, { type: "text", text: prompt + "\n\nEntregue o parecer chamando a ferramenta registrar_parecer (não responda em texto)." }] }],
